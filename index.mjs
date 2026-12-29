@@ -268,9 +268,10 @@ async function readJson(req) {
 }
 
 function startServer(port) {
-  if (activeServer?.listening) {
+  if (activeServer) {
     return activeServer;
   }
+  let tries = 0;
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -378,10 +379,18 @@ function startServer(port) {
     }
   });
   server.on("error", (error) => {
+    if (error.code === "EADDRINUSE" && tries < 120) {
+      tries += 1;
+      setTimeout(() => {
+        server.listen(port, "127.0.0.1");
+      }, 500);
+      return;
+    }
     activeServer = null;
     console.error(`[${PLUGIN_ID}] server error:`, error.message);
   });
   server.listen(port, "127.0.0.1", () => {
+    tries = 0;
     console.log(`[${PLUGIN_ID}] listening on http://127.0.0.1:${port}`);
   });
   activeServer = server;
