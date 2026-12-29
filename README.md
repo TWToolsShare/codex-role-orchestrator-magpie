@@ -19,6 +19,6 @@ magpie plugin add /path/to/codex-role-orchestrator/magpie-plugin
 1. 从 Magpie 读取当前可用模型和路由组；
 2. 选择 Frontdesk、Planner、Executor 使用的模型；
 3. 保存，配置会切换到 Magpie 模式；
-4. 保存后下一次请求立即生效。Magpie 的模型列表会提供 `role-orchestrator/auto`、`role-orchestrator/frontdesk`、`role-orchestrator/planner`、`role-orchestrator/executor`，在 Codex 模型选择器里直接选择即可。
+4. 保存后下一次请求立即生效。Magpie 的模型列表会提供 `role-orchestrator/role-auto`、`role-orchestrator/role-frontdesk`、`role-orchestrator/role-planner`、`role-orchestrator/role-executor`，在 Codex 模型选择器里直接选择即可。
 
 API Key、订阅和模型路由仍由 Magpie 管理。没有 Magpie 时，请在 Codex Role Orchestrator 的本地 Web 配置页使用“独立 Provider 模式”。

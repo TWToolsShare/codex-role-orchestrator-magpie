@@ -378,10 +378,10 @@ function startServer(port) {
 
 function roleModels() {
   const specs = [
-    ["auto", "Role Auto (Frontdesk)", "Frontdesk model selected by Role Orchestrator."],
-    ["frontdesk", "Role Frontdesk", "Frontdesk role model."],
-    ["planner", "Role Planner", "Planner role model."],
-    ["executor", "Role Executor", "Executor role model."],
+    ["role-auto", "Role Auto (Frontdesk)", "Frontdesk model selected by Role Orchestrator."],
+    ["role-frontdesk", "Role Frontdesk", "Frontdesk role model."],
+    ["role-planner", "Role Planner", "Planner role model."],
+    ["role-executor", "Role Executor", "Executor role model."],
   ];
   return Object.fromEntries(
     specs.map(([id, name, description]) => [
