@@ -243,6 +243,24 @@ function startServer(port) {
     return activeServer;
   }
   let tries = 0;
+  const runtimeFile = path.join(PAGE_DIR, `runtime-${port}.js`);
+  const publishRuntime = (ready) => {
+    try {
+      const content = `globalThis.roleOrchestratorRuntime = ${JSON.stringify({
+        ready,
+        port,
+      })};\n`;
+      if (
+        !fs.existsSync(runtimeFile) ||
+        fs.readFileSync(runtimeFile, "utf8") !== content
+      ) {
+        fs.writeFileSync(runtimeFile, content);
+      }
+    } catch {
+      // The page also retries if the runtime marker cannot be written.
+    }
+  };
+  publishRuntime(false);
   const server = http.createServer(async (req, res) => {
     try {
       console.log(
@@ -365,16 +383,19 @@ function startServer(port) {
   server.on("error", (error) => {
     if (error.code === "EADDRINUSE" && tries < 120) {
       tries += 1;
+      publishRuntime(false);
       setTimeout(() => {
         server.listen(port, "127.0.0.1");
       }, 500);
       return;
     }
     activeServer = null;
+    publishRuntime(false);
     console.error(`[${PLUGIN_ID}] server error:`, error.message);
   });
   server.listen(port, "127.0.0.1", () => {
     tries = 0;
+    publishRuntime(true);
     console.log(`[${PLUGIN_ID}] listening on http://127.0.0.1:${port}`);
   });
   activeServer = server;

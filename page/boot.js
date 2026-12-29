@@ -1,32 +1,47 @@
 const status = document.getElementById("status");
 const retry = document.getElementById("retry");
-let navTimer = null;
 
-function openWhenReady(target) {
-  let attempts = 0;
-  const open = () => {
-    attempts += 1;
-    status.textContent =
-      attempts === 1
-        ? "正在打开角色编排…"
-        : `正在等待本地服务启动并重试（${attempts}）…`;
-    location.replace(target.href);
-    if (attempts < 90) {
-      navTimer = setTimeout(open, 1000);
+function readRuntime(port) {
+  return new Promise((resolve) => {
+    const script = document.createElement("script");
+    globalThis.roleOrchestratorRuntime = undefined;
+    script.src = `runtime-${port}.js?check=${Date.now()}`;
+    script.onload = () => {
+      script.remove();
+      resolve(globalThis.roleOrchestratorRuntime || null);
+    };
+    script.onerror = () => {
+      script.remove();
+      resolve(null);
+    };
+    document.head.append(script);
+  });
+}
+
+async function waitForRuntime(port) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const runtime = await readRuntime(port);
+    if (runtime?.ready && runtime.port === port) {
+      return true;
     }
-  };
-  open();
+    status.textContent =
+      attempt < 3
+        ? "正在启动本地服务…"
+        : `正在等待本地服务就绪（${attempt + 1}）…`;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return false;
 }
 
 async function connect() {
-  if (navTimer) {
-    clearTimeout(navTimer);
-    navTimer = null;
-  }
   try {
     const theme = await window.magpie.ready;
     const options = (await window.magpie.options.get()) || {};
     const port = options.servicePort ?? 3498;
+    const ready = await waitForRuntime(port);
+    if (!ready) {
+      throw new Error("本地服务未就绪，请稍后点击重试");
+    }
     const service =
       typeof window.magpie.service === "string"
         ? window.magpie.service
@@ -43,7 +58,8 @@ async function connect() {
       if (theme?.dark !== undefined) {
         target.searchParams.set("theme", theme.dark ? "dark" : "light");
       }
-      openWhenReady(target);
+      status.textContent = "正在打开角色编排…";
+      location.replace(target.href);
       return;
     }
     const target = globalThis.roleOrchestratorTarget({
@@ -57,7 +73,8 @@ async function connect() {
     if (theme?.dark !== undefined) {
       target.searchParams.set("theme", theme.dark ? "dark" : "light");
     }
-    openWhenReady(target);
+    status.textContent = "正在打开角色编排…";
+    location.replace(target.href);
   } catch (error) {
     status.textContent = error?.message ?? String(error);
     retry.hidden = false;
