@@ -100,7 +100,6 @@ function scheduleMagpiePluginRefresh() {
   const binary = findMagpieBinary();
   if (!binary) return;
   let spec = "github:TWToolsShare/codex-role-orchestrator-magpie";
-  let options = { servicePort: DEFAULT_PORT };
   try {
     const plugins = JSON.parse(
       fs.readFileSync(path.join(magpieConfigRoot(), "plugins.json"), "utf8"),
@@ -109,9 +108,6 @@ function scheduleMagpiePluginRefresh() {
       String(entry?.spec ?? "").includes(PLUGIN_ID),
     );
     if (item?.spec) spec = item.spec;
-    if (item?.options && typeof item.options === "object") {
-      options = { ...options, ...item.options };
-    }
   } catch {
     // Use the GitHub spec and default options.
   }
@@ -119,10 +115,9 @@ function scheduleMagpiePluginRefresh() {
     "/bin/sh",
     [
       "-c",
-      'sleep 1; "$0" plugin options "$1" "$2" >/dev/null 2>&1 || true',
+      'sleep 1; "$0" plugin off "$1" >/dev/null 2>&1 || true; sleep 1; "$0" plugin on "$1" >/dev/null 2>&1 || true',
       binary,
       spec,
-      JSON.stringify(options),
     ],
     {
       detached: true,
