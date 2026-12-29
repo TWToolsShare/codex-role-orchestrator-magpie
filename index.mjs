@@ -128,6 +128,17 @@ function scheduleMagpiePluginRefresh() {
   child.unref();
 }
 
+function hasRegisteredGatewayAuth(gatewayKey) {
+  try {
+    const auth = JSON.parse(
+      fs.readFileSync(path.join(magpieConfigRoot(), "plugin-auth.json"), "utf8"),
+    );
+    return auth?.[PROVIDER_ID]?.type === "api" && auth?.[PROVIDER_ID]?.key === gatewayKey;
+  } catch {
+    return false;
+  }
+}
+
 function readConfig() {
   const file = configPath();
   if (!fs.existsSync(file)) {
@@ -443,7 +454,10 @@ function activeMode() {
 
 export async function RoleOrchestrator(input) {
   const gatewayKey = ensureGatewayKey();
-  if (typeof input?.client?.auth?.set === "function") {
+  if (
+    !hasRegisteredGatewayAuth(gatewayKey) &&
+    typeof input?.client?.auth?.set === "function"
+  ) {
     await input.client.auth
       .set({
         path: { id: PROVIDER_ID },
