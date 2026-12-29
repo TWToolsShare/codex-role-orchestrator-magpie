@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const PLUGIN_ID = "codex-role-orchestrator-magpie";
 const PROVIDER_ID = "role-orchestrator";
 const ROUTER_BASE_URL = "http://127.0.0.1:47821/v1";
+const GATEWAY_ACCOUNT_NAME = "本机 Role Router";
 const DEFAULT_MAGPIE_BASE = "http://127.0.0.1:3425/v1";
 const DEFAULT_PORT = 3498;
 const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "page");
@@ -88,7 +89,11 @@ function hasRegisteredGatewayAuth(gatewayKey) {
     const auth = JSON.parse(
       fs.readFileSync(path.join(magpieConfigRoot(), "plugin-auth.json"), "utf8"),
     );
-    return auth?.[PROVIDER_ID]?.type === "api" && auth?.[PROVIDER_ID]?.key === gatewayKey;
+    return (
+      auth?.[PROVIDER_ID]?.type === "api" &&
+      auth?.[PROVIDER_ID]?.key === gatewayKey &&
+      auth?.[PROVIDER_ID]?.accountId === GATEWAY_ACCOUNT_NAME
+    );
   } catch {
     return false;
   }
@@ -424,7 +429,8 @@ export async function RoleOrchestrator(input) {
         body: {
           type: "api",
           key: gatewayKey,
-          metadata: { name: "本机网关" },
+          accountId: GATEWAY_ACCOUNT_NAME,
+          metadata: { name: GATEWAY_ACCOUNT_NAME },
         },
       })
       .catch(() => {});
