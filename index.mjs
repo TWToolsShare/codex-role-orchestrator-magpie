@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const PLUGIN_ID = "codex-role-orchestrator-magpie";
@@ -71,6 +72,65 @@ function detectMagpieGatewayUrl() {
     // Fall back to Magpie's default local gateway.
   }
   return DEFAULT_MAGPIE_BASE;
+}
+
+function magpieConfigRoot() {
+  return (
+    process.env.MAGPIE_CONFIG_DIR ||
+    path.join(
+      process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"),
+      "magpie",
+    )
+  );
+}
+
+function findMagpieBinary() {
+  if (process.env.MAGPIE_BIN && fs.existsSync(process.env.MAGPIE_BIN)) {
+    return process.env.MAGPIE_BIN;
+  }
+  const candidates = [
+    "/Applications/magpie.app/Contents/MacOS/magpie",
+    "/usr/local/bin/magpie",
+    "/opt/homebrew/bin/magpie",
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
+function scheduleMagpiePluginRefresh() {
+  const binary = findMagpieBinary();
+  if (!binary) return;
+  let spec = "github:TWToolsShare/codex-role-orchestrator-magpie";
+  let options = { servicePort: DEFAULT_PORT };
+  try {
+    const plugins = JSON.parse(
+      fs.readFileSync(path.join(magpieConfigRoot(), "plugins.json"), "utf8"),
+    );
+    const item = (plugins.plugins ?? []).find((entry) =>
+      String(entry?.spec ?? "").includes(PLUGIN_ID),
+    );
+    if (item?.spec) spec = item.spec;
+    if (item?.options && typeof item.options === "object") {
+      options = { ...options, ...item.options };
+    }
+  } catch {
+    // Use the GitHub spec and default options.
+  }
+  const child = spawn(
+    "/bin/sh",
+    [
+      "-c",
+      'sleep 1; "$0" plugin options "$1" "$2" >/dev/null 2>&1 || true',
+      binary,
+      spec,
+      JSON.stringify(options),
+    ],
+    {
+      detached: true,
+      stdio: "ignore",
+      env: process.env,
+    },
+  );
+  child.unref();
 }
 
 function readConfig() {
@@ -281,6 +341,7 @@ function startServer(port) {
           });
         }
         const config = readConfig();
+        const previousMode = config.mode;
         const previous = JSON.stringify({
           mode: config.mode,
           magpie: config.magpie,
@@ -294,12 +355,16 @@ function startServer(port) {
           writeConfig(config);
           refreshCodexCatalog();
         }
-        return sendJson(res, 200, {
+        sendJson(res, 200, {
           ok: true,
           mode: config.mode,
           configVersion: config.configVersion,
           nextRequestTakesEffect: true,
         });
+        if (previous !== next && previousMode !== config.mode) {
+          scheduleMagpiePluginRefresh();
+        }
+        return;
       }
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
         return sendFile(res, "app.html", "text/html; charset=utf-8");
