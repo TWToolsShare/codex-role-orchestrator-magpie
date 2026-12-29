@@ -41,3 +41,10 @@ footer p { margin: 3px 0; }
   .roles { grid-template-columns: 1fr; }
   header, .actions-panel { flex-direction: column; }
 }
+.prompts-panel { display: flex; flex-direction: column; gap: 10px; }
+.prompts-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.prompts-head p { margin: 4px 0 0; color: var(--muted, #64748b); font-size: 12px; }
+.prompt-meta { margin: 0; font-size: 12px; }
+.prompt-textarea { width: 100%; min-height: 220px; padding: 10px; border: 1px solid #dbe3ee; border-radius: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
+.prompt-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.prompt-buttons { display: flex; gap: 8px; }

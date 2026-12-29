@@ -61,6 +61,30 @@
         </article>
       </section>
 
+      <section class="panel prompts-panel">
+        <div class="prompts-head">
+          <div>
+            <strong>提示词维护</strong>
+            <p>编辑 Frontdesk / 调度 Skill / Planner / Executor 的提示词。默认值内建，写错可一键重置。</p>
+          </div>
+          <span id="promptStatus" class="muted"></span>
+        </div>
+        <label class="field">
+          <span>提示词资产</span>
+          <select id="promptSelect"></select>
+        </label>
+        <p id="promptMeta" class="muted prompt-meta"></p>
+        <p id="promptVars" class="muted prompt-meta"></p>
+        <textarea id="promptContent" class="prompt-textarea" rows="12" spellcheck="false"></textarea>
+        <div class="prompt-actions">
+          <span id="promptCount" class="muted"></span>
+          <div class="prompt-buttons">
+            <button id="promptReset" class="ghost">重置为默认</button>
+            <button id="promptSave">保存提示词</button>
+          </div>
+        </div>
+      </section>
+
       <section class="panel actions-panel">
         <div>
           <strong>保存并切换到 Magpie 模式</strong>

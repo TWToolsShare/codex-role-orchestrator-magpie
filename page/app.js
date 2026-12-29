@@ -7,9 +7,19 @@ const saveButton = document.getElementById("save");
 const modelCount = document.getElementById("modelCount");
 const message = document.getElementById("message");
 const modeBadge = document.getElementById("modeBadge");
+const promptSelect = document.getElementById("promptSelect");
+const promptContent = document.getElementById("promptContent");
+const promptMeta = document.getElementById("promptMeta");
+const promptVars = document.getElementById("promptVars");
+const promptCount = document.getElementById("promptCount");
+const promptStatus = document.getElementById("promptStatus");
+const promptSave = document.getElementById("promptSave");
+const promptReset = document.getElementById("promptReset");
 
 let models = [];
 let config = null;
+let promptAssets = [];
+let selectedPromptId = "";
 
 function derivedRoleModel(role) {
   const primary = config?.roles?.[role]?.primary;
@@ -134,10 +144,96 @@ async function save() {
   }
 }
 
+function currentPrompt() {
+  return promptAssets.find((asset) => asset.id === selectedPromptId);
+}
+
+function renderPromptSelection() {
+  const asset = currentPrompt();
+  if (!asset) return;
+  promptMeta.textContent = `${asset.scope} · 生效时机：${asset.effectiveAt}`;
+  promptVars.textContent = asset.variables.length
+    ? `必需占位符：${asset.requiredVariables.map((name) => `{{${name}}}`).join(" ")}`
+    : "无占位符";
+  promptContent.value = asset.content;
+  promptCount.textContent = `${asset.content.length} 字符`;
+  promptStatus.textContent = asset.valid
+    ? asset.customized
+      ? `已修改 · ${asset.sha256.slice(0, 12)}`
+      : "默认"
+    : `覆盖无效：${asset.errors.join("; ")}`;
+  promptReset.disabled = !asset.customized;
+}
+
+async function loadPrompts() {
+  const response = await fetch("/api/prompts", { cache: "no-store" });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  promptAssets = data.assets || [];
+  if (!selectedPromptId) selectedPromptId = promptAssets[0]?.id || "";
+  promptSelect.innerHTML = "";
+  for (const asset of promptAssets) {
+    const option = document.createElement("option");
+    option.value = asset.id;
+    option.textContent = `${asset.label}（${asset.customized ? "已修改" : "默认"}）`;
+    promptSelect.append(option);
+  }
+  promptSelect.value = selectedPromptId;
+  renderPromptSelection();
+}
+
+async function savePrompt() {
+  const asset = currentPrompt();
+  if (!asset) return;
+  const content = promptContent.value;
+  promptSave.disabled = true;
+  try {
+    const response = await fetch(`/api/prompts/${encodeURIComponent(asset.id)}`, {
+      method: "PUT",
+      headers: {
+        "content-type": "application/json",
+        "x-role-orchestrator-plugin": "1",
+      },
+      body: JSON.stringify({ content, expectedSha256: asset.sha256 }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    showMessage(`提示词已保存（${asset.label}）。${asset.effectiveAt} 生效。`, "success");
+    await loadPrompts();
+  } catch (error) {
+    showMessage(`保存提示词失败：${error.message}`, "error");
+  } finally {
+    promptSave.disabled = false;
+  }
+}
+
+async function resetPrompt() {
+  const asset = currentPrompt();
+  if (!asset) return;
+  if (!window.confirm(`确定把「${asset.label}」重置为默认内容？`)) return;
+  promptReset.disabled = true;
+  try {
+    const response = await fetch(
+      `/api/prompts/${encodeURIComponent(asset.id)}/reset`,
+      {
+        method: "POST",
+        headers: { "x-role-orchestrator-plugin": "1" },
+      },
+    );
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    showMessage(`「${asset.label}」已重置为默认`, "success");
+    await loadPrompts();
+  } catch (error) {
+    showMessage(`重置失败：${error.message}`, "error");
+  }
+}
+
 async function initialize() {
   try {
     await loadConfig();
     await loadModels();
+    await loadPrompts();
   } catch (error) {
     showMessage(error.message, "error");
   }
@@ -145,4 +241,13 @@ async function initialize() {
 
 refreshButton.addEventListener("click", loadModels);
 saveButton.addEventListener("click", save);
+promptSelect.addEventListener("change", () => {
+  selectedPromptId = promptSelect.value;
+  renderPromptSelection();
+});
+promptContent.addEventListener("input", () => {
+  promptCount.textContent = `${promptContent.value.length} 字符`;
+});
+promptSave.addEventListener("click", savePrompt);
+promptReset.addEventListener("click", resetPrompt);
 initialize();

@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { PROMPT_DEFAULTS } from "./prompts.defaults.mjs";
 
 const PLUGIN_ID = "codex-role-orchestrator-magpie";
 const PROVIDER_ID = "role-orchestrator";
@@ -181,6 +183,296 @@ function validateGatewayUrl(value) {
   return baseUrl;
 }
 
+const PROMPT_IDS = [
+  "frontdesk.system",
+  "workflow.skill",
+  "planner.system",
+  "executor.system",
+];
+const PROMPT_SECRET_PATTERNS = [
+  /\bsk-[A-Za-z0-9_-]{20,}\b/,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
+];
+const MAX_PROMPT_BYTES = 64 * 1024;
+const SKILL_FRONTMATTER = `---
+name: role-orchestrator
+description: Use the local Role Orchestrator controller for coding tasks. Keep all clarification, confirmation and reporting inside Codex.
+---
+
+`;
+
+function sha256Text(value) {
+  return createHash("sha256").update(String(value), "utf8").digest("hex");
+}
+
+function promptsDir() {
+  return path.join(stateDir(), "prompts");
+}
+
+function promptOverridePath(id) {
+  return path.join(promptsDir(), `${id}.md`);
+}
+
+function extractPlaceholders(content) {
+  const names = new Set();
+  for (const match of String(content).matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g)) {
+    if (match[1]) {
+      names.add(match[1]);
+    }
+  }
+  return [...names];
+}
+
+function validatePromptContent(id, content) {
+  const definition = PROMPT_DEFAULTS[id];
+  const errors = [];
+  if (!definition) {
+    return { ok: false, errors: [`Unknown prompt id: ${id}`] };
+  }
+  if (typeof content !== "string" || content.trim().length === 0) {
+    return { ok: false, errors: ["提示词内容不能为空"] };
+  }
+  if (Buffer.byteLength(content, "utf8") > MAX_PROMPT_BYTES) {
+    errors.push(`提示词超过最大长度 ${MAX_PROMPT_BYTES} 字节`);
+  }
+  if (content.includes("\u0000")) {
+    errors.push("提示词包含非法 NUL 字符");
+  }
+  if (PROMPT_SECRET_PATTERNS.some((pattern) => pattern.test(content))) {
+    errors.push("提示词疑似包含密钥/令牌，已拒绝保存");
+  }
+  const placeholders = extractPlaceholders(content);
+  const allowed = new Set(definition.variables ?? []);
+  const unknown = placeholders.filter((name) => !allowed.has(name));
+  if (unknown.length > 0) {
+    errors.push(`存在未知占位符: ${unknown.map((name) => `{{${name}}}`).join(", ")}`);
+  }
+  const missing = (definition.requiredVariables ?? []).filter(
+    (name) => !placeholders.includes(name),
+  );
+  if (missing.length > 0) {
+    errors.push(`缺少必需占位符: ${missing.map((name) => `{{${name}}}`).join(", ")}`);
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+function getEffectivePrompt(id) {
+  const definition = PROMPT_DEFAULTS[id];
+  const defaultValue = definition?.content ?? "";
+  const defaultSha = sha256Text(defaultValue);
+  const file = promptOverridePath(id);
+  if (!fs.existsSync(file)) {
+    return {
+      id,
+      content: defaultValue,
+      customized: false,
+      valid: true,
+      errors: [],
+      sha256: defaultSha,
+      effectiveSha256: defaultSha,
+      defaultSha256: defaultSha,
+      updatedAt: null,
+      warning: null,
+    };
+  }
+  const raw = fs.readFileSync(file, "utf8");
+  const validation = validatePromptContent(id, raw);
+  const updatedAt = fs.statSync(file).mtime.toISOString();
+  if (!validation.ok) {
+    return {
+      id,
+      content: raw,
+      customized: true,
+      valid: false,
+      errors: validation.errors,
+      sha256: sha256Text(raw),
+      effectiveSha256: defaultSha,
+      defaultSha256: defaultSha,
+      updatedAt,
+      warning: `覆盖文件无效，已回退默认值: ${validation.errors.join("; ")}`,
+    };
+  }
+  return {
+    id,
+    content: raw,
+    customized: true,
+    valid: true,
+    errors: [],
+    sha256: sha256Text(raw),
+    effectiveSha256: sha256Text(raw),
+    defaultSha256: defaultSha,
+    updatedAt,
+    warning: null,
+  };
+}
+
+function listPromptAssets() {
+  return PROMPT_IDS.filter((id) => PROMPT_DEFAULTS[id]).map((id) => {
+    const definition = PROMPT_DEFAULTS[id];
+    const effective = getEffectivePrompt(id);
+    return {
+      id,
+      label: definition.label,
+      scope: definition.scope,
+      description: definition.description,
+      variables: definition.variables ?? [],
+      requiredVariables: definition.requiredVariables ?? [],
+      effectiveAt: definition.effectiveAt,
+      content: effective.content,
+      defaultContent: definition.content,
+      customized: effective.customized,
+      valid: effective.valid,
+      errors: effective.errors,
+      sha256: effective.sha256,
+      effectiveSha256: effective.effectiveSha256,
+      defaultSha256: effective.defaultSha256,
+      updatedAt: effective.updatedAt,
+    };
+  });
+}
+
+function writeFileAtomic(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  const temp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, content, { mode: 0o600 });
+  fs.renameSync(temp, filePath);
+  try {
+    fs.chmodSync(filePath, 0o600);
+  } catch {
+    // Best-effort permission hardening.
+  }
+}
+
+function syncPromptEffects() {
+  const prompts = Object.fromEntries(
+    PROMPT_IDS.filter((id) => PROMPT_DEFAULTS[id]).map((id) => {
+      const effective = getEffectivePrompt(id);
+      const content = effective.valid
+        ? effective.content
+        : PROMPT_DEFAULTS[id].content;
+      return [
+        id,
+        {
+          content,
+          sha256: sha256Text(content),
+          customized: effective.customized,
+          warning: effective.warning,
+        },
+      ];
+    }),
+  );
+  writeFileAtomic(
+    path.join(promptsDir(), "effective.json"),
+    `${JSON.stringify({ generatedAt: new Date().toISOString(), prompts }, null, 2)}\n`,
+  );
+  const catalogPath = path.join(stateDir(), "frontdesk.models.json");
+  if (fs.existsSync(catalogPath)) {
+    try {
+      const catalog = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
+      if (Array.isArray(catalog.models)) {
+        const frontdeskInstructions = `${prompts["frontdesk.system"].content.trim()}\n\n${prompts["workflow.skill"].content.trim()}`;
+        for (const model of catalog.models) {
+          if (model?.slug === "role/auto" || model?.slug === "role/frontdesk") {
+            model.base_instructions = frontdeskInstructions;
+          } else if (model?.slug === "role/planner") {
+            model.base_instructions =
+              "You are the Planner role for Codex Role Orchestrator. Follow the Planner task prompt supplied in the task input and return only the structured JSON Plan matching the provided schema.";
+          } else if (model?.slug === "role/executor") {
+            model.base_instructions =
+              "You are the Executor role for Codex Role Orchestrator. Follow the approved TaskPacket supplied in the task input and return only the structured JSON WorkerResult matching the provided schema.";
+          }
+        }
+        writeFileAtomic(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
+      }
+    } catch {
+      // Best-effort catalog refresh; Web sync is authoritative in standalone mode.
+    }
+  }
+  const skillMarkdown = `${SKILL_FRONTMATTER}${prompts["workflow.skill"].content.trim()}\n`;
+  const generatedSkill = path.join(
+    stateDir(),
+    "generated",
+    "marketplace",
+    "plugins",
+    "codex-role-orchestrator",
+    "skills",
+    "role-orchestrator",
+    "SKILL.md",
+  );
+  if (fs.existsSync(path.join(stateDir(), "generated", "marketplace"))) {
+    writeFileAtomic(generatedSkill, skillMarkdown);
+  }
+  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  const cacheRoot = path.join(
+    codexHome,
+    "plugins",
+    "cache",
+    "role-orchestrator-local",
+    "codex-role-orchestrator",
+  );
+  if (fs.existsSync(cacheRoot)) {
+    for (const version of fs.readdirSync(cacheRoot)) {
+      const cachedSkill = path.join(
+        cacheRoot,
+        version,
+        "skills",
+        "role-orchestrator",
+        "SKILL.md",
+      );
+      if (fs.existsSync(cachedSkill)) {
+        writeFileAtomic(cachedSkill, skillMarkdown);
+      }
+    }
+  }
+}
+
+function savePromptOverride(id, content, expectedSha256) {
+  const current = getEffectivePrompt(id);
+  if (
+    typeof expectedSha256 === "string" &&
+    expectedSha256.length > 0 &&
+    current.sha256 !== expectedSha256
+  ) {
+    return { conflict: true, current };
+  }
+  const validation = validatePromptContent(id, content);
+  if (!validation.ok) {
+    return { error: validation.errors.join("; ") };
+  }
+  const file = promptOverridePath(id);
+  fs.mkdirSync(promptsDir(), { recursive: true, mode: 0o700 });
+  fs.chmodSync(promptsDir(), 0o700);
+  if (fs.existsSync(file)) {
+    const backupDir = path.join(promptsDir(), ".backups");
+    fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backup = path.join(backupDir, `${id}-${stamp}.md`);
+    fs.copyFileSync(file, backup);
+    fs.chmodSync(backup, 0o600);
+    const backupFiles = fs
+      .readdirSync(backupDir)
+      .filter((name) => name.startsWith(`${id}-`) && name.endsWith(".md"))
+      .sort();
+    for (const stale of backupFiles.slice(0, Math.max(0, backupFiles.length - 5))) {
+      fs.rmSync(path.join(backupDir, stale), { force: true });
+    }
+  }
+  writeFileAtomic(file, content);
+  syncPromptEffects();
+  return { asset: listPromptAssets().find((asset) => asset.id === id) };
+}
+
+function resetPromptOverride(id) {
+  const file = promptOverridePath(id);
+  if (fs.existsSync(file)) {
+    fs.rmSync(file, { force: true });
+  }
+  syncPromptEffects();
+  return { asset: listPromptAssets().find((asset) => asset.id === id) };
+}
+
 async function fetchMagpieModels(baseUrl) {
   const base = validateGatewayUrl(baseUrl || "http://127.0.0.1:3425/v1").replace(/\/+$/, "");
   const endpoint = base.endsWith("/v1") ? `${base}/models` : `${base}/v1/models`;
@@ -243,7 +535,10 @@ function startServer(port) {
     return activeServer;
   }
   let tries = 0;
-  const runtimeFile = path.join(PAGE_DIR, `runtime-${port}.js`);
+  const runtimeFile = path.join(
+    process.env.ROLE_ORCHESTRATOR_RUNTIME_DIR || PAGE_DIR,
+    `runtime-${port}.js`,
+  );
   const publishRuntime = (ready) => {
     try {
       const content = `globalThis.roleOrchestratorRuntime = ${JSON.stringify({
@@ -269,7 +564,7 @@ function startServer(port) {
       if (req.headers.origin === "null") {
         res.setHeader("access-control-allow-origin", "null");
         res.setHeader("vary", "Origin");
-        res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+        res.setHeader("access-control-allow-methods", "GET, POST, PUT, OPTIONS");
         res.setHeader(
           "access-control-allow-headers",
           "content-type, x-role-orchestrator-plugin",
@@ -364,6 +659,61 @@ function startServer(port) {
         });
         return;
       }
+      if (req.method === "GET" && url.pathname === "/api/prompts") {
+        return sendJson(res, 200, { assets: listPromptAssets() });
+      }
+      const promptMatch = url.pathname.match(
+        /^\/api\/prompts\/([^/]+)(?:\/(reset))?$/,
+      );
+      if (promptMatch?.[1]) {
+        const id = decodeURIComponent(promptMatch[1]);
+        const isReset = promptMatch[2] === "reset";
+        if (!PROMPT_IDS.includes(id)) {
+          return sendJson(res, 404, { error: `Unknown prompt id: ${id}` });
+        }
+        if (req.method === "GET" && !isReset) {
+          return sendJson(res, 200, {
+            asset: listPromptAssets().find((asset) => asset.id === id),
+          });
+        }
+        if (req.headers["x-role-orchestrator-plugin"] !== "1") {
+          return sendJson(res, 403, { error: "缺少本机插件校验头" });
+        }
+        if (req.method === "PUT" && !isReset) {
+          const body = await readJson(req);
+          if (typeof body.content !== "string") {
+            return sendJson(res, 400, { error: "content must be a string" });
+          }
+          const result = savePromptOverride(
+            id,
+            body.content,
+            typeof body.expectedSha256 === "string" ? body.expectedSha256 : "",
+          );
+          if (result.conflict) {
+            return sendJson(res, 409, {
+              error: "提示词已被其他窗口修改，请刷新后再保存",
+              asset: listPromptAssets().find((asset) => asset.id === id),
+            });
+          }
+          if (result.error) {
+            return sendJson(res, 400, { error: result.error });
+          }
+          return sendJson(res, 200, {
+            asset: result.asset,
+            nextRequestTakesEffect: true,
+            effectiveAt: result.asset?.effectiveAt ?? null,
+          });
+        }
+        if (req.method === "POST" && isReset) {
+          const result = resetPromptOverride(id);
+          return sendJson(res, 200, {
+            asset: result.asset,
+            nextRequestTakesEffect: true,
+            effectiveAt: result.asset?.effectiveAt ?? null,
+          });
+        }
+        return sendJson(res, 405, { error: "Method not allowed" });
+      }
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
         return sendFile(res, "app.html", "text/html; charset=utf-8");
       }
@@ -398,8 +748,17 @@ function startServer(port) {
     publishRuntime(true);
     console.log(`[${PLUGIN_ID}] listening on http://127.0.0.1:${port}`);
   });
+  server.on("close", () => {
+    if (activeServer === server) {
+      activeServer = null;
+    }
+  });
   activeServer = server;
   return server;
+}
+
+export function startRoleOrchestratorPageServer(port) {
+  return startServer(port);
 }
 
 function roleModels() {

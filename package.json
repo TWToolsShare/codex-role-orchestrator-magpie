@@ -1,12 +1,13 @@
 {
   "name": "codex-role-orchestrator-magpie",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Configure Codex Role Orchestrator models inside Magpie.",
   "type": "module",
   "main": "./index.mjs",
   "exports": "./index.mjs",
   "files": [
     "index.mjs",
+    "prompts.defaults.mjs",
     "page/",
     "README.md"
   ],
