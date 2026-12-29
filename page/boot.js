@@ -1,7 +1,28 @@
 const status = document.getElementById("status");
 const retry = document.getElementById("retry");
+let navTimer = null;
+
+function openWhenReady(target) {
+  let attempts = 0;
+  const open = () => {
+    attempts += 1;
+    status.textContent =
+      attempts === 1
+        ? "正在打开角色编排…"
+        : `正在等待本地服务启动并重试（${attempts}）…`;
+    location.replace(target.href);
+    if (attempts < 90) {
+      navTimer = setTimeout(open, 1000);
+    }
+  };
+  open();
+}
 
 async function connect() {
+  if (navTimer) {
+    clearTimeout(navTimer);
+    navTimer = null;
+  }
   try {
     const theme = await window.magpie.ready;
     const options = (await window.magpie.options.get()) || {};
@@ -22,8 +43,7 @@ async function connect() {
       if (theme?.dark !== undefined) {
         target.searchParams.set("theme", theme.dark ? "dark" : "light");
       }
-      status.textContent = "正在打开角色编排…";
-      location.replace(target.href);
+      openWhenReady(target);
       return;
     }
     const target = globalThis.roleOrchestratorTarget({
@@ -37,8 +57,7 @@ async function connect() {
     if (theme?.dark !== undefined) {
       target.searchParams.set("theme", theme.dark ? "dark" : "light");
     }
-    status.textContent = "正在打开角色编排…";
-    location.replace(target.href);
+    openWhenReady(target);
   } catch (error) {
     status.textContent = error?.message ?? String(error);
     retry.hidden = false;
