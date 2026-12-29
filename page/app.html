@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Role Orchestrator</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <div>
+          <p class="eyebrow">Magpie Plugin</p>
+          <h1>Codex 角色编排</h1>
+          <p class="subtitle">选择 Magpie 里现成的模型或路由组，作为 Codex 三个角色的默认模型。</p>
+        </div>
+        <span id="modeBadge" class="mode-badge">读取模式…</span>
+      </header>
+
+      <section class="panel">
+        <label class="field">
+          <span>Magpie Gateway（默认自动使用当前 Magpie 地址）</span>
+          <input id="baseUrl" placeholder="留空自动使用当前 Magpie 地址" />
+        </label>
+        <div class="toolbar">
+          <button id="refresh" class="ghost">读取 Magpie 模型</button>
+          <span id="modelCount" class="muted"></span>
+        </div>
+      </section>
+
+      <section class="roles">
+        <article class="role-card">
+          <div class="role-head">
+            <span class="role-index">01</span>
+            <div>
+              <h2>前台 Frontdesk</h2>
+              <p>唯一与你对话、展示方案和最终汇总的角色</p>
+            </div>
+          </div>
+          <select id="frontdesk"></select>
+        </article>
+        <article class="role-card">
+          <div class="role-head">
+            <span class="role-index">02</span>
+            <div>
+              <h2>规划 Planner</h2>
+              <p>独立只读，负责读代码和输出结构化方案</p>
+            </div>
+          </div>
+          <select id="planner"></select>
+        </article>
+        <article class="role-card">
+          <div class="role-head">
+            <span class="role-index">03</span>
+            <div>
+              <h2>执行 Executor</h2>
+              <p>在隔离副本里写代码和运行验证</p>
+            </div>
+          </div>
+          <select id="executor"></select>
+        </article>
+      </section>
+
+      <section class="panel actions-panel">
+        <div>
+          <strong>保存并切换到 Magpie 模式</strong>
+          <p>两种模式互斥；保存后会停用独立 Provider 模式。下一次请求立即使用新映射。</p>
+        </div>
+        <button id="save">保存配置</button>
+      </section>
+
+      <p id="message" class="message" hidden></p>
+
+      <footer>
+        <p>Provider 和 API Key 继续由 Magpie 管理；本插件记录三个角色对应的 Magpie 模型，并在 Magpie 模型列表里提供 Role Orchestrator 虚拟模型。</p>
+        <p>独立 Provider 模式仍在本地 Web 配置页中维护，不依赖 Magpie。</p>
+      </footer>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

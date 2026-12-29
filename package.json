@@ -1,0 +1,49 @@
+{
+  "name": "codex-role-orchestrator-magpie",
+  "version": "0.1.0",
+  "description": "Configure Codex Role Orchestrator models inside Magpie.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "page/",
+    "README.md"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "codex",
+    "role-orchestrator"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TWToolsShare/codex-role-orchestrator-magpie.git"
+  },
+  "homepage": "https://github.com/TWToolsShare/codex-role-orchestrator-magpie#readme",
+  "magpie": {
+    "name": "Role Orchestrator",
+    "summary": {
+      "en": "Configure Codex Frontdesk, Planner and Executor models using Magpie's existing providers.",
+      "zh": "在 Magpie 里配置 Codex 前台、规划、执行角色使用的模型，复用 Magpie 已配置的 Provider。",
+      "zh-TW": "在 Magpie 裡設定 Codex 前台、規劃、執行角色使用的模型，重用 Magpie 已設定的 Provider。"
+    },
+    "page": {
+      "title": "Role Orchestrator",
+      "titles": {
+        "zh": "角色编排",
+        "zh-TW": "角色編排"
+      },
+      "file": "page/index.html",
+      "service": {
+        "port": 3498,
+        "option": "servicePort"
+      }
+    },
+    "options": {
+      "servicePort": 3498
+    },
+    "permissions": []
+  }
+}
