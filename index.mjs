@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const PLUGIN_ID = "codex-role-orchestrator-magpie";
@@ -82,50 +81,6 @@ function magpieConfigRoot() {
       "magpie",
     )
   );
-}
-
-function findMagpieBinary() {
-  if (process.env.MAGPIE_BIN && fs.existsSync(process.env.MAGPIE_BIN)) {
-    return process.env.MAGPIE_BIN;
-  }
-  const candidates = [
-    "/Applications/magpie.app/Contents/MacOS/magpie",
-    "/usr/local/bin/magpie",
-    "/opt/homebrew/bin/magpie",
-  ];
-  return candidates.find((candidate) => fs.existsSync(candidate));
-}
-
-function scheduleMagpiePluginRefresh() {
-  const binary = findMagpieBinary();
-  if (!binary) return;
-  let spec = "github:TWToolsShare/codex-role-orchestrator-magpie";
-  try {
-    const plugins = JSON.parse(
-      fs.readFileSync(path.join(magpieConfigRoot(), "plugins.json"), "utf8"),
-    );
-    const item = (plugins.plugins ?? []).find((entry) =>
-      String(entry?.spec ?? "").includes(PLUGIN_ID),
-    );
-    if (item?.spec) spec = item.spec;
-  } catch {
-    // Use the GitHub spec and default options.
-  }
-  const child = spawn(
-    "/bin/sh",
-    [
-      "-c",
-      'sleep 1; "$0" plugin off "$1" >/dev/null 2>&1 || true; sleep 1; "$0" plugin on "$1" >/dev/null 2>&1 || true',
-      binary,
-      spec,
-    ],
-    {
-      detached: true,
-      stdio: "ignore",
-      env: process.env,
-    },
-  );
-  child.unref();
 }
 
 function hasRegisteredGatewayAuth(gatewayKey) {
@@ -348,7 +303,6 @@ function startServer(port) {
           });
         }
         const config = readConfig();
-        const previousMode = config.mode;
         const previous = JSON.stringify({
           mode: config.mode,
           magpie: config.magpie,
@@ -368,9 +322,6 @@ function startServer(port) {
           configVersion: config.configVersion,
           nextRequestTakesEffect: true,
         });
-        if (previous !== next && previousMode !== config.mode) {
-          scheduleMagpiePluginRefresh();
-        }
         return;
       }
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
@@ -444,14 +395,6 @@ function roleModels() {
   );
 }
 
-function activeMode() {
-  try {
-    return readConfig().mode;
-  } catch {
-    return "provider";
-  }
-}
-
 export async function RoleOrchestrator(input) {
   const gatewayKey = ensureGatewayKey();
   if (
@@ -494,9 +437,6 @@ export async function RoleOrchestrator(input) {
     provider: {
       id: PROVIDER_ID,
       async models(provider) {
-        if (activeMode() !== "magpie") {
-          return {};
-        }
         return {
           ...(provider?.models && typeof provider.models === "object"
             ? provider.models
