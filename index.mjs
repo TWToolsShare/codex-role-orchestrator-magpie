@@ -240,6 +240,9 @@ function startServer(port) {
   let tries = 0;
   const server = http.createServer(async (req, res) => {
     try {
+      console.log(
+        `[${PLUGIN_ID}] ${req.method} ${req.url} origin=${req.headers.origin ?? "-"}`,
+      );
       if (req.headers.origin === "null") {
         res.setHeader("access-control-allow-origin", "null");
         res.setHeader("vary", "Origin");
