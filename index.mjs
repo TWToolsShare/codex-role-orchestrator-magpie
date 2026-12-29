@@ -240,6 +240,20 @@ function startServer(port) {
   let tries = 0;
   const server = http.createServer(async (req, res) => {
     try {
+      if (req.headers.origin === "null") {
+        res.setHeader("access-control-allow-origin", "null");
+        res.setHeader("vary", "Origin");
+        res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+        res.setHeader(
+          "access-control-allow-headers",
+          "content-type, x-role-orchestrator-plugin",
+        );
+      }
+      if (req.method === "OPTIONS" && req.headers.origin === "null") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       if (req.method === "GET" && url.pathname === "/api/health") {
         let configVersion = null;
